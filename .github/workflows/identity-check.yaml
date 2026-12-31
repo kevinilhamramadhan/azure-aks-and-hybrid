@@ -1,0 +1,45 @@
+name: identity-check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: prod-read
+            can_write: "no"
+          - environment: prod
+            can_write: "yes"
+          - environment: app-build
+            can_write: "no"
+    runs-on: ubuntu-24.04
+    environment: ${{ matrix.environment }}
+    steps:
+      - name: Log in with OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Prove what this identity can do
+        env:
+          EXPECTED: ${{ matrix.can_write }}
+          SUBSCRIPTION: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          GROUP: rg-kopi-identity-check
+        run: |
+          if az group create --name "$GROUP" --location eastasia --tags costcenter=it-platform --subscription "$SUBSCRIPTION" --output none; then
+            actual=yes
+            az group delete --name "$GROUP" --subscription "$SUBSCRIPTION" --yes --no-wait
+          else
+            actual=no
+          fi
+          echo "can write: expected=$EXPECTED actual=$actual" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$actual" = "$EXPECTED" ]
